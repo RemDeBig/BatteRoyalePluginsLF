@@ -1,0 +1,16 @@
+name: BattleRoyaleCore
+main: com.xanderland.br.core.BattleRoyaleCorePlugin
+version: ${project.version}
+api-version: '26.3'
+description: Battle Royale match lifecycle, shrinking border, safe spawns, structures and loot.
+author: Xanderland
+depend: [BattleRoyaleAPI, BattleRoyaleStats, BattleRoyaleLifesteal]
+commands:
+  br:
+    description: Battle Royale administration.
+    usage: /br <start|stop|reset|grace|border|spawn|status|reload>
+    permission: br.admin
+  brs8diag:
+    description: Isolated Stage 8 diagnostics for world-aware spawns and stable identities.
+    usage: /brs8diag <world|spawn|identity|counters|where>
+    permission: br.admin

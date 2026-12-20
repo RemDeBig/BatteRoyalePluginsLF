@@ -1,0 +1,19 @@
+hearts:
+  start: 10
+  min: 0
+  max: 20
+  steal-per-kill: 1
+  reset-on-match-start: true
+
+protection:
+  # A victim cannot donate hearts again to the same killer within this window.
+  same-victim-cooldown-seconds: 60
+  # A killer cannot gain hearts more than this many times in the window.
+  killer-window-seconds: 60
+  max-kills-per-window: 5
+  # PvP kill credit expires after this long (vanilla-style last-damage window).
+  killer-credit-seconds: 12
+
+display:
+  action-bar: true
+  action-bar-interval-ticks: 20

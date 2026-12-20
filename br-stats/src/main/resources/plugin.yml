@@ -1,0 +1,12 @@
+name: BattleRoyaleStats
+main: com.xanderland.br.stats.BattleRoyaleStatsPlugin
+version: ${project.version}
+api-version: '26.3'
+description: Async SQLite statistics and heart persistence for Battle Royale.
+author: Xanderland
+depend: [BattleRoyaleAPI]
+commands:
+  brstats:
+    description: Show saved Battle Royale statistics.
+    usage: /brstats [player]
+    permission: br.admin

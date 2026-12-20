@@ -1,0 +1,149 @@
+worlds:
+  # Lobby and arena intentionally share the custom flat arena world.
+  lobby: arena
+  arena: arena
+  arena-seed: 862017
+
+match:
+  min-players: 2
+  max-players: 30
+  countdown-seconds: 30
+  # Safety cap only; the manager extends this to cover grace + all border phases.
+  time-limit-seconds: 2400
+  reset-delay-seconds: 15
+  lobby:
+    x: 0.5
+    y: 70.0
+    z: 0.5
+  lobby-radius: 40
+  arena-radius: 240
+  spawn-min-distance: 30
+  spawn-max-distance: 220
+  spawn-separation: 25
+
+grace:
+  enabled: true
+  # 20 minutes preparation period before PvP and border shrink.
+  seconds: 1200
+  warning-seconds: [600, 300, 120, 60, 30, 10]
+
+border:
+  initial-size: 500
+  final-size: 10
+  center-x: 0.0
+  center-z: 0.0
+  damage-per-second: 0.5
+  damage-buffer: 1.0
+  warning-distance: 40
+  warning-time-seconds: 20
+  # after-seconds is measured from PvP start (after the grace period ends).
+  # shrink-seconds controls the smooth shrink duration; pause-seconds holds at the reached size.
+  phases:
+    - after-seconds: 0
+      size: 400
+      shrink-seconds: 120
+      pause-seconds: 30
+    - after-seconds: 150
+      size: 300
+      shrink-seconds: 120
+      pause-seconds: 30
+    - after-seconds: 300
+      size: 200
+      shrink-seconds: 120
+      pause-seconds: 30
+    - after-seconds: 450
+      size: 120
+      shrink-seconds: 120
+      pause-seconds: 30
+    - after-seconds: 600
+      size: 60
+      shrink-seconds: 120
+      pause-seconds: 20
+    - after-seconds: 740
+      size: 10
+      shrink-seconds: 60
+      pause-seconds: 0
+
+structures:
+  count: 45
+  min-distance-from-center: 35
+  max-distance-from-center: 220
+  min-separation: 24
+  # Chest count is also influenced by structure type (supply depots/caches can add extras).
+  chests-per-structure: 1
+  resource-trees: 24
+  resource-ores: 30
+  resource-farms: 12
+  types:
+    ruin: 25
+    watchtower: 20
+    campsite: 20
+    supply_depot: 15
+    village: 10
+    hidden_cache: 10
+
+loot:
+  # Weighted tiers used by every chest.
+  tiers:
+    common: 60
+    uncommon: 30
+    rare: 10
+  common-items: 4
+  uncommon-items: 5
+  rare-items: 6
+  pools:
+    common:
+      - { material: STONE_SWORD, weight: 12, min: 1, max: 1 }
+      - { material: WOODEN_AXE, weight: 10, min: 1, max: 1 }
+      - { material: STONE_PICKAXE, weight: 10, min: 1, max: 1 }
+      - { material: LEATHER_HELMET, weight: 8, min: 1, max: 1 }
+      - { material: LEATHER_CHESTPLATE, weight: 8, min: 1, max: 1 }
+      - { material: LEATHER_BOOTS, weight: 8, min: 1, max: 1 }
+      - { material: COOKED_BEEF, weight: 18, min: 2, max: 5 }
+      - { material: BREAD, weight: 14, min: 2, max: 6 }
+      - { material: APPLE, weight: 10, min: 2, max: 4 }
+      - { material: ARROW, weight: 16, min: 8, max: 20 }
+      - { material: OAK_PLANKS, weight: 16, min: 8, max: 16 }
+      - { material: COBBLESTONE, weight: 16, min: 8, max: 24 }
+      - { material: STICK, weight: 10, min: 4, max: 12 }
+      - { material: COAL, weight: 12, min: 2, max: 6 }
+      - { material: RAW_IRON, weight: 10, min: 1, max: 4 }
+      - { material: STRING, weight: 8, min: 2, max: 6 }
+    uncommon:
+      - { material: IRON_SWORD, weight: 12, min: 1, max: 1 }
+      - { material: IRON_AXE, weight: 10, min: 1, max: 1 }
+      - { material: IRON_PICKAXE, weight: 10, min: 1, max: 1 }
+      - { material: IRON_HELMET, weight: 8, min: 1, max: 1 }
+      - { material: IRON_CHESTPLATE, weight: 8, min: 1, max: 1 }
+      - { material: IRON_LEGGINGS, weight: 8, min: 1, max: 1 }
+      - { material: IRON_BOOTS, weight: 8, min: 1, max: 1 }
+      - { material: SHIELD, weight: 10, min: 1, max: 1 }
+      - { material: BOW, weight: 10, min: 1, max: 1 }
+      - { material: CROSSBOW, weight: 6, min: 1, max: 1 }
+      - { material: FISHING_ROD, weight: 8, min: 1, max: 1 }
+      - { material: GOLDEN_APPLE, weight: 8, min: 1, max: 2 }
+      - { material: COOKED_BEEF, weight: 10, min: 4, max: 8 }
+      - { material: OAK_LOG, weight: 10, min: 6, max: 12 }
+      - { material: IRON_INGOT, weight: 14, min: 2, max: 6 }
+      - { material: COAL, weight: 10, min: 4, max: 12 }
+      - { material: TNT, weight: 6, min: 1, max: 3 }
+      - { material: WATER_BUCKET, weight: 6, min: 1, max: 1 }
+      - { material: LAVA_BUCKET, weight: 4, min: 1, max: 1 }
+      - { material: ENDER_PEARL, weight: 4, min: 1, max: 2 }
+    rare:
+      - { material: DIAMOND_SWORD, weight: 10, min: 1, max: 1 }
+      - { material: DIAMOND_AXE, weight: 8, min: 1, max: 1 }
+      - { material: DIAMOND_PICKAXE, weight: 8, min: 1, max: 1 }
+      - { material: DIAMOND_HELMET, weight: 8, min: 1, max: 1 }
+      - { material: DIAMOND_CHESTPLATE, weight: 8, min: 1, max: 1 }
+      - { material: DIAMOND_LEGGINGS, weight: 7, min: 1, max: 1 }
+      - { material: DIAMOND_BOOTS, weight: 7, min: 1, max: 1 }
+      - { material: GOLDEN_APPLE, weight: 10, min: 1, max: 2 }
+      - { material: ENCHANTED_GOLDEN_APPLE, weight: 2, min: 1, max: 1 }
+      - { material: TRIDENT, weight: 3, min: 1, max: 1 }
+      - { material: TOTEM_OF_UNDYING, weight: 2, min: 1, max: 1 }
+      - { material: ENDER_PEARL, weight: 8, min: 2, max: 4 }
+      - { material: IRON_INGOT, weight: 10, min: 6, max: 16 }
+      - { material: DIAMOND, weight: 8, min: 1, max: 3 }
+      - { material: EXPERIENCE_BOTTLE, weight: 6, min: 4, max: 10 }
+      - { material: OBSIDIAN, weight: 6, min: 2, max: 6 }

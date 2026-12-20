@@ -1,0 +1,57 @@
+# Maven build output
+**/target/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+release.properties
+dependency-reduced-pom.xml
+.flattened-pom.xml
+
+# Compiled artifacts (publish versioned JARs as GitHub Releases instead)
+*.class
+*.jar
+*.war
+*.ear
+*.zip
+/dist/
+/release-assets/
+
+# IDE metadata
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Runtime/server data — never commit these
+*.log
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.sqlite
+*.sqlite3
+/server/
+/plugins/
+/world/
+/world_nether/
+/world_the_end/
+/logs/
+/crash-reports/
+
+# Local secrets and signing material
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key

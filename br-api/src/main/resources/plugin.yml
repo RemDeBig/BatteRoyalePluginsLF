@@ -1,0 +1,10 @@
+name: BattleRoyaleAPI
+main: com.xanderland.br.api.BattleRoyaleApiPlugin
+version: ${project.version}
+api-version: '26.3'
+description: Shared API and events for the Xanderland Battle Royale plugins.
+author: Xanderland
+permissions:
+  br.admin:
+    description: Allows Battle Royale administration.
+    default: op

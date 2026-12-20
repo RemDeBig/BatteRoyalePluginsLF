@@ -1,0 +1,5 @@
+# Async SQLite persistence for the Battle Royale server.
+database:
+  # Relative to the server working directory. Backed up by scripts/backup.sh.
+  file: plugins/BattleRoyaleStats/stats.db
+  busy-timeout-ms: 10000

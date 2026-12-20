@@ -1,0 +1,15 @@
+name: BattleRoyaleLifesteal
+main: com.xanderland.br.lifesteal.BattleRoyaleLifestealPlugin
+version: ${project.version}
+api-version: '26.3'
+description: Lifesteal hearts, PvP theft protection, elimination and persistence.
+author: Xanderland
+depend: [BattleRoyaleAPI, BattleRoyaleStats]
+commands:
+  hearts:
+    description: Show your current Battle Royale hearts.
+    usage: /hearts
+  lifesteal:
+    description: Administer the lifesteal system.
+    usage: /lifesteal <reload|set|reset>
+    permission: br.admin
