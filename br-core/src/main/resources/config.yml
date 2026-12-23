@@ -74,6 +74,8 @@ structures:
   resource-trees: 24
   resource-ores: 30
   resource-farms: 12
+  # Custom builds can be saved in game with /br structure pos1, pos2, then save <name>.
+  # Set structures.types.<name> below to control how often each saved build is selected.
   types:
     ruin: 25
     watchtower: 20

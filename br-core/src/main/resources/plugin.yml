@@ -8,7 +8,7 @@ depend: [BattleRoyaleAPI, BattleRoyaleStats, BattleRoyaleLifesteal]
 commands:
   br:
     description: Battle Royale administration.
-    usage: /br <start|stop|reset|grace|border|spawn|status|reload>
+    usage: /br <start|stop|reset|grace|border|spawn|structure|status|reload>
     permission: br.admin
   brs8diag:
     description: Isolated Stage 8 diagnostics for world-aware spawns and stable identities.

@@ -17,7 +17,7 @@ Modular Paper plugins for a Minecraft Battle Royale server: shared APIs, match l
 
 - Shared services and events for match, lifesteal, and statistics functionality.
 - Match start/stop/reset management, player-count limits, countdowns, and a configurable grace period.
-- Configurable arena world, player spawn placement, world-border phases, structures, and loot pools.
+- Configurable arena world, border-aware player spawns, safe structure placement, custom in-game structures, and loot pools.
 - Configurable starting/minimum/maximum hearts and hearts gained per kill.
 - Same-victim cooldown, per-killer kill-window limit, and PvP kill-credit window to reduce farming.
 - Action-bar display of player hearts and elimination status.
@@ -69,11 +69,27 @@ The API module has no configuration file. The Stats module stores its SQLite dat
 
 ### Commands
 
-- Core: `/br` (administration); `/brs8diag` is a developer diagnostic command and is disabled by default unless `dev.test-commands` is enabled in the Core config.
+- Core: `/br` (administration), including `/br structure`; `/brs8diag` is a developer diagnostic command and is disabled by default unless `dev.test-commands` is enabled in the Core config.
 - Lifesteal: `/hearts` and `/lifesteal`.
 - Stats: `/brstats`.
 
 Administrative commands require the `br.admin` permission unless stated otherwise in the command implementation.
+
+### Custom arena structures
+
+In the lobby, enable admin structure editing, build your structure, then select its two opposite corners from the same world:
+
+```text
+/br structure edit
+/br structure pos1
+/br structure pos2
+/br structure save <name>
+/br structure edit
+```
+
+The template is saved under `plugins/BattleRoyaleCore/custom-structures/<name>.yml`; non-air block states are captured, and air is left untouched when the template is placed. Templates are limited to 64 blocks per dimension and 32,768 selected blocks. They do not capture entities or block-entity contents; placed chests are filled by the Battle Royale loot system. Saved names are case-insensitive and allow letters, numbers, underscores, and hyphens. Use `/br structure list` to view saved templates.
+
+Saving adds a default weight of `10` at `structures.types.<name>` in `plugins/BattleRoyaleCore/config.yml`. Change the weight (or set it to `0` to disable the template), then run `/br reload`. Structure sites and resource clusters are kept inside the active world border and rejected when sampled ground is unsafe, bedrock, or too uneven. Spawn selection uses the active border center and size, including a safe in-border fallback.
 
 ## Database migration and safety notes
 

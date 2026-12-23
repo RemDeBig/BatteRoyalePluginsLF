@@ -28,6 +28,7 @@ public final class CoreListener implements Listener {
 
     @EventHandler(priority = EventPriority.NORMAL)
     public void onQuit(PlayerQuitEvent event) {
+        plugin.clearStructureEditMode(event.getPlayer());
         plugin.getManager().handleQuit(event.getPlayer());
     }
 
@@ -56,7 +57,10 @@ public final class CoreListener implements Listener {
     @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onBreak(BlockBreakEvent event) {
         MatchState state = plugin.getManager().getState();
-        if (state == MatchState.LOBBY || state == MatchState.COUNTDOWN || state == MatchState.ENDED) {
+        if (state == MatchState.LOBBY && plugin.isStructureEditMode(event.getPlayer())) {
+            return;
+        }
+        if (state != MatchState.MATCH) {
             event.setCancelled(true);
             return;
         }
@@ -66,7 +70,10 @@ public final class CoreListener implements Listener {
     @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent event) {
         MatchState state = plugin.getManager().getState();
-        if (state == MatchState.LOBBY || state == MatchState.COUNTDOWN || state == MatchState.ENDED) {
+        if (state == MatchState.LOBBY && plugin.isStructureEditMode(event.getPlayer())) {
+            return;
+        }
+        if (state != MatchState.MATCH) {
             event.setCancelled(true);
             return;
         }

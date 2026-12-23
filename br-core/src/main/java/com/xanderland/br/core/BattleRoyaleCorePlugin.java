@@ -3,6 +3,7 @@ package com.xanderland.br.core;
 import com.xanderland.br.api.BRAPI;
 import com.xanderland.br.api.LifestealService;
 import com.xanderland.br.api.MatchService;
+import com.xanderland.br.api.MatchState;
 import com.xanderland.br.api.PlayerIdentity;
 import com.xanderland.br.api.StatsService;
 import com.xanderland.br.api.WorldAwareLocations;
@@ -15,14 +16,23 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class BattleRoyaleCorePlugin extends JavaPlugin {
+    private record StructureSelection(Location first, Location second) {}
+
     private MatchManager manager;
     private GraceListener graceListener;
+    private final Map<UUID, StructureSelection> structureSelections = new HashMap<>();
+    private final Set<UUID> structureEditors = ConcurrentHashMap.newKeySet();
 
     @Override
     public void onEnable() {
@@ -61,10 +71,19 @@ public final class BattleRoyaleCorePlugin extends JavaPlugin {
         if (graceListener != null) {
             graceListener.clear();
         }
+        structureEditors.clear();
     }
 
     public MatchManager getManager() {
         return manager;
+    }
+
+    public boolean isStructureEditMode(Player player) {
+        return structureEditors.contains(player.getUniqueId());
+    }
+
+    public void clearStructureEditMode(Player player) {
+        structureEditors.remove(player.getUniqueId());
     }
 
     @Override
@@ -97,6 +116,7 @@ public final class BattleRoyaleCorePlugin extends JavaPlugin {
             case "stop" -> manager.stopMatch();
             case "reset" -> manager.resetNow();
             case "grace" -> handleGrace(sender, args);
+            case "structure" -> handleStructure(sender, args);
             case "status" -> sender.sendMessage(String.format(
                     "§6[BR] §fState %s §8| §fAlive %d §8| §fBorder %.0f §8| §fElapsed %ds §8| §fGrace %s §8| §fPvP %s §8| §fBorder %s",
                     manager.getState(), manager.aliveCount(), manager.getBorderSize(), manager.getElapsed(),
@@ -122,11 +142,79 @@ public final class BattleRoyaleCorePlugin extends JavaPlugin {
             }
             case "reload" -> {
                 reloadConfig();
-                sender.sendMessage("§aConfig reloaded. Most match settings require a server restart.");
+                manager.reloadStructures();
+                sender.sendMessage("§aConfig and custom structures reloaded. Most match settings require a server restart.");
             }
             default -> usage(sender);
         }
         return true;
+    }
+
+    private void handleStructure(CommandSender sender, String[] args) {
+        if (args.length < 2) {
+            sender.sendMessage("Usage: br structure <edit|pos1|pos2|save <name>|list>");
+            return;
+        }
+        String action = args[1].toLowerCase(Locale.ROOT);
+        if (action.equals("list")) {
+            List<String> names = manager.getArenaBuilder().customStructureNames();
+            sender.sendMessage(names.isEmpty()
+                    ? "§7No custom structures are saved."
+                    : "§6Custom structures: §f" + String.join(", ", names));
+            return;
+        }
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage("§cStructure selection commands must be run in game.");
+            return;
+        }
+        if (action.equals("edit")) {
+            if (manager.getState() != MatchState.LOBBY) {
+                sender.sendMessage("§cStructure editing mode can only be toggled in the lobby.");
+                return;
+            }
+            if (structureEditors.remove(player.getUniqueId())) {
+                sender.sendMessage("§eStructure editing mode disabled.");
+            } else {
+                structureEditors.add(player.getUniqueId());
+                sender.sendMessage("§aStructure editing mode enabled. Disable it when you finish building.");
+            }
+            return;
+        }
+        if (action.equals("pos1") || action.equals("pos2")) {
+            StructureSelection current = structureSelections.get(player.getUniqueId());
+            Location point = player.getLocation().getBlock().getLocation();
+            if (action.equals("pos1")) {
+                structureSelections.put(player.getUniqueId(),
+                        new StructureSelection(point, current == null ? null : current.second()));
+            } else {
+                structureSelections.put(player.getUniqueId(),
+                        new StructureSelection(current == null ? null : current.first(), point));
+            }
+            sender.sendMessage("§aStructure " + action + " set to "
+                    + point.getBlockX() + ", " + point.getBlockY() + ", " + point.getBlockZ() + ".");
+            return;
+        }
+        if (!action.equals("save") || args.length < 3) {
+            sender.sendMessage("Usage: br structure <edit|pos1|pos2|save <name>|list>");
+            return;
+        }
+        StructureSelection selection = structureSelections.get(player.getUniqueId());
+        if (selection == null || selection.first() == null || selection.second() == null) {
+            sender.sendMessage("§cSet both corners first with /br structure pos1 and /br structure pos2.");
+            return;
+        }
+        try {
+            int blocks = manager.getArenaBuilder().saveCustomStructure(
+                    args[2], selection.first(), selection.second());
+            sender.sendMessage("§aSaved custom structure '" + args[2] + "' (" + blocks
+                    + " non-air blocks). Set its spawn weight at structures.types."
+                    + args[2].toLowerCase(Locale.ROOT) + " in config.yml.");
+        } catch (IllegalArgumentException e) {
+            sender.sendMessage("§cCould not save structure: " + e.getMessage());
+        } catch (IOException e) {
+            getLogger().warning("Could not save custom structure '" + args[2] + "': " + e.getMessage());
+            sender.sendMessage("§cCould not write the structure file. Check the server log for details.");
+        }
     }
 
     /** Isolated-only diagnostics. Disabled by default in the production-equivalent config. */
@@ -241,6 +329,6 @@ public final class BattleRoyaleCorePlugin extends JavaPlugin {
     }
 
     private void usage(CommandSender sender) {
-        sender.sendMessage("Usage: br <start|stop|reset|grace|border|spawn|status|reload>");
+        sender.sendMessage("Usage: br <start|stop|reset|grace|border|spawn|structure|status|reload>");
     }
 }

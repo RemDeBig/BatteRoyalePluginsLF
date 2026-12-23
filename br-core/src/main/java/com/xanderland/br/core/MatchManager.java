@@ -10,9 +10,11 @@ import com.xanderland.br.api.StatsService;
 import com.xanderland.br.api.WorldAwareLocations;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
+import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.WorldBorder;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
@@ -32,6 +34,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Owns the lobby -> countdown -> grace -> PvP -> winner -> reset lifecycle. */
 public final class MatchManager implements MatchService {
+    private static final double SPAWN_BORDER_MARGIN = 2.0;
+
     private final BattleRoyaleCorePlugin plugin;
     private final StatsService stats;
     private final LifestealService lifesteal;
@@ -304,6 +308,10 @@ public final class MatchManager implements MatchService {
 
     public ArenaBuilder getArenaBuilder() {
         return arenaBuilder;
+    }
+
+    public void reloadStructures() {
+        arenaBuilder.reloadStructures();
     }
 
     public int getElapsed() { return elapsed; }
@@ -634,24 +642,19 @@ public final class MatchManager implements MatchService {
             plugin.getLogger().warning("Arena world is unavailable; using the lobby spawn as a safe respawn target.");
             return lobbySpawn();
         }
+        WorldBorder worldBorder = arenaWorld.getWorldBorder();
+        Location center = worldBorder.getCenter();
+        double maxDistance = Math.max(0.0, worldBorder.getSize() / 2.0 - SPAWN_BORDER_MARGIN);
+        double minDistance = Math.min(spawnMinDistance, maxDistance);
+        double configuredMaxDistance = Math.min(spawnMaxDistance, maxDistance);
         for (int attempt = 0; attempt < 300; attempt++) {
             double angle = random.nextDouble() * Math.PI * 2.0;
-            double distance = spawnMinDistance + random.nextDouble() * (spawnMaxDistance - spawnMinDistance);
-            int x = (int) Math.round(Math.cos(angle) * distance);
-            int z = (int) Math.round(Math.sin(angle) * distance);
-            if (Math.abs(x) > initialBorderSize / 2.0 - 10 || Math.abs(z) > initialBorderSize / 2.0 - 10) {
-                continue;
-            }
-            arenaWorld.loadChunk(x >> 4, z >> 4);
-            int y = arenaWorld.getHighestBlockAt(x, z).getY() + 1;
-            Material below = arenaWorld.getBlockAt(x, y - 1, z).getType();
-            Material standing = arenaWorld.getBlockAt(x, y, z).getType();
-            Material above = arenaWorld.getBlockAt(x, y + 1, z).getType();
-            if (!isSafeGround(below) || !standing.isAir() || !above.isAir()) {
-                continue;
-            }
-            Location candidate = new Location(arenaWorld, x + 0.5, y, z + 0.5);
-            if (!WorldAwareLocations.usable(candidate)) {
+            double distance = minDistance + random.nextDouble()
+                    * Math.max(0.0, configuredMaxDistance - minDistance);
+            int x = (int) Math.round(center.getX() + Math.cos(angle) * distance);
+            int z = (int) Math.round(center.getZ() + Math.sin(angle) * distance);
+            Location candidate = safeSpawnAt(x, z);
+            if (candidate == null || !insideCurrentBorder(candidate)) {
                 continue;
             }
             if (isSpawnTooClose(candidate, player)) {
@@ -660,12 +663,69 @@ public final class MatchManager implements MatchService {
             usedSpawns.add(candidate.clone());
             return candidate;
         }
-        Location fallback = new Location(arenaWorld, 0.5, arenaWorld.getHighestBlockAt(0, 0).getY() + 1, 0.5);
-        if (!WorldAwareLocations.usable(fallback)) {
-            plugin.getLogger().warning("No safe arena spawn available; using the lobby spawn as a safe respawn target.");
-            return lobbySpawn();
+
+        Location safeFallback = null;
+        double searchRadius = Math.max(0.0, worldBorder.getSize() / 2.0 - SPAWN_BORDER_MARGIN);
+        for (double radius = 0.0; radius <= searchRadius; radius += 4.0) {
+            int samples = radius == 0.0 ? 1 : 16;
+            for (int sample = 0; sample < samples; sample++) {
+                double angle = 2.0 * Math.PI * sample / samples;
+                int x = (int) Math.round(center.getX() + Math.cos(angle) * radius);
+                int z = (int) Math.round(center.getZ() + Math.sin(angle) * radius);
+                Location candidate = safeSpawnAt(x, z);
+                if (candidate == null || !insideCurrentBorder(candidate)) {
+                    continue;
+                }
+                if (safeFallback == null) {
+                    safeFallback = candidate;
+                }
+                if (!isSpawnTooClose(candidate, player)) {
+                    usedSpawns.add(candidate.clone());
+                    return candidate;
+                }
+            }
         }
-        return fallback;
+        if (safeFallback != null) {
+            plugin.getLogger().warning("No separated arena spawn was available; using a safe location inside the active border.");
+            usedSpawns.add(safeFallback.clone());
+            return safeFallback;
+        }
+        plugin.getLogger().warning("No safe arena spawn exists inside the active border; using the lobby spawn.");
+        return lobbySpawn();
+    }
+
+    private Location safeSpawnAt(int x, int z) {
+        int chunkX = x >> 4;
+        int chunkZ = z >> 4;
+        if (!arenaWorld.isChunkLoaded(chunkX, chunkZ)) {
+            arenaWorld.loadChunk(chunkX, chunkZ);
+        }
+        int y = arenaWorld.getHighestBlockAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES).getY() + 1;
+        if (y <= arenaWorld.getMinHeight() || y + 1 >= arenaWorld.getMaxHeight()) {
+            return null;
+        }
+        Material below = arenaWorld.getBlockAt(x, y - 1, z).getType();
+        Material standing = arenaWorld.getBlockAt(x, y, z).getType();
+        Material above = arenaWorld.getBlockAt(x, y + 1, z).getType();
+        if (!isSafeGround(below) || !standing.isAir() || !above.isAir()) {
+            return null;
+        }
+        Location candidate = new Location(arenaWorld, x + 0.5, y, z + 0.5);
+        return WorldAwareLocations.usable(candidate) ? candidate : null;
+    }
+
+    private boolean insideCurrentBorder(Location location) {
+        if (location.getWorld() != arenaWorld) {
+            return false;
+        }
+        WorldBorder worldBorder = arenaWorld.getWorldBorder();
+        Location center = worldBorder.getCenter();
+        double halfSize = worldBorder.getSize() / 2.0 - SPAWN_BORDER_MARGIN;
+        return halfSize >= 0
+                && location.getX() >= center.getX() - halfSize
+                && location.getX() <= center.getX() + halfSize
+                && location.getZ() >= center.getZ() - halfSize
+                && location.getZ() <= center.getZ() + halfSize;
     }
 
     private static boolean isSafeGround(Material material) {

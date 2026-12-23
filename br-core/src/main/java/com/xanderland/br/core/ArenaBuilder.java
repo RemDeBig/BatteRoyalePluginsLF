@@ -1,18 +1,26 @@
 package com.xanderland.br.core;
 
+import org.bukkit.Bukkit;
+import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.WorldBorder;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -27,6 +35,8 @@ public final class ArenaBuilder {
     private record SavedBlock(Location location, BlockData original) {}
     private record ChestEntry(Location location, String forcedTier) {}
     private record WeightedItem(Material material, int weight, int min, int max) {}
+    private record TemplateBlock(int x, int y, int z, BlockData data) {}
+    private record CustomStructure(List<TemplateBlock> blocks, int radius, int height) {}
 
     private final JavaPlugin plugin;
     private final List<SavedBlock> changedBlocks = new ArrayList<>();
@@ -35,6 +45,12 @@ public final class ArenaBuilder {
     private final Map<String, Integer> tierWeights = new LinkedHashMap<>();
     private final Map<String, List<WeightedItem>> pools = new LinkedHashMap<>();
     private final Map<String, Integer> structureWeights = new LinkedHashMap<>();
+    private final Map<String, CustomStructure> customStructures = new LinkedHashMap<>();
+
+    private static final Set<String> BUILT_IN_STRUCTURES = Set.of(
+            "ruin", "watchtower", "campsite", "supply_depot", "village", "hidden_cache");
+    private static final int TEMPLATE_MAX_VOLUME = 32_768;
+    private static final int BORDER_MARGIN = 2;
 
     private final int commonItems;
     private final int uncommonItems;
@@ -58,17 +74,21 @@ public final class ArenaBuilder {
         this.treeClusters = Math.max(0, plugin.getConfig().getInt("structures.resource-trees", 24));
         this.oreClusters = Math.max(0, plugin.getConfig().getInt("structures.resource-ores", 30));
         this.farmClusters = Math.max(0, plugin.getConfig().getInt("structures.resource-farms", 12));
-        loadStructureWeights();
+        reloadStructures();
         loadLootPools();
     }
 
     private void loadStructureWeights() {
+        structureWeights.clear();
         ConfigurationSection types = plugin.getConfig().getConfigurationSection("structures.types");
         if (types != null) {
             for (Map.Entry<String, Object> entry : types.getValues(false).entrySet()) {
                 int weight = Math.max(0, asInt(entry.getValue(), 0));
-                if (weight > 0) {
-                    structureWeights.put(entry.getKey().toLowerCase(Locale.ROOT), weight);
+                String name = entry.getKey().toLowerCase(Locale.ROOT);
+                if (weight > 0 && (BUILT_IN_STRUCTURES.contains(name) || customStructures.containsKey(name))) {
+                    structureWeights.put(name, weight);
+                } else if (weight > 0) {
+                    plugin.getLogger().warning("Ignoring structure weight for unknown structure '" + name + "'.");
                 }
             }
         }
@@ -79,6 +99,138 @@ public final class ArenaBuilder {
             structureWeights.put("supply_depot", 15);
             structureWeights.put("village", 10);
             structureWeights.put("hidden_cache", 10);
+        }
+    }
+
+    public synchronized void reloadStructures() {
+        loadCustomStructures();
+        loadStructureWeights();
+    }
+
+    public synchronized List<String> customStructureNames() {
+        return customStructures.keySet().stream().sorted().toList();
+    }
+
+    public synchronized int saveCustomStructure(String rawName, Location first, Location second) throws IOException {
+        String name = rawName.toLowerCase(Locale.ROOT);
+        if (!name.matches("[a-z0-9_-]{1,32}") || BUILT_IN_STRUCTURES.contains(name)) {
+            throw new IllegalArgumentException("Use a unique name of 1-32 letters, numbers, underscores or hyphens.");
+        }
+        if (first == null || second == null || first.getWorld() == null
+                || first.getWorld() != second.getWorld()) {
+            throw new IllegalArgumentException("Both corners must be selected in the same world.");
+        }
+
+        int minX = Math.min(first.getBlockX(), second.getBlockX());
+        int maxX = Math.max(first.getBlockX(), second.getBlockX());
+        int minY = Math.min(first.getBlockY(), second.getBlockY());
+        int maxY = Math.max(first.getBlockY(), second.getBlockY());
+        int minZ = Math.min(first.getBlockZ(), second.getBlockZ());
+        int maxZ = Math.max(first.getBlockZ(), second.getBlockZ());
+        int width = maxX - minX + 1;
+        int height = maxY - minY + 1;
+        int depth = maxZ - minZ + 1;
+        long volume = (long) width * height * depth;
+        if (width > 64 || height > 64 || depth > 64) {
+            throw new IllegalArgumentException("Each selection dimension must be 64 blocks or less.");
+        }
+        if (volume > TEMPLATE_MAX_VOLUME) {
+            throw new IllegalArgumentException("Selection is too large; maximum volume is "
+                    + TEMPLATE_MAX_VOLUME + " blocks.");
+        }
+
+        int originX = (minX + maxX) / 2;
+        int originZ = (minZ + maxZ) / 2;
+        List<Map<String, Object>> blocks = new ArrayList<>();
+        World world = first.getWorld();
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    Block block = world.getBlockAt(x, y, z);
+                    if (block.getType().isAir()) {
+                        continue;
+                    }
+                    Map<String, Object> saved = new LinkedHashMap<>();
+                    saved.put("x", x - originX);
+                    saved.put("y", y - minY);
+                    saved.put("z", z - originZ);
+                    saved.put("data", block.getBlockData().getAsString());
+                    blocks.add(saved);
+                }
+            }
+        }
+        if (blocks.isEmpty()) {
+            throw new IllegalArgumentException("The selected area contains no non-air blocks.");
+        }
+
+        Path directory = plugin.getDataFolder().toPath().resolve("custom-structures");
+        Files.createDirectories(directory);
+        YamlConfiguration template = new YamlConfiguration();
+        template.set("version", 1);
+        template.set("blocks", blocks);
+        template.save(directory.resolve(name + ".yml").toFile());
+
+        String weightPath = "structures.types." + name;
+        if (!plugin.getConfig().contains(weightPath)) {
+            plugin.getConfig().set(weightPath, 10);
+            plugin.saveConfig();
+        }
+        reloadStructures();
+        return blocks.size();
+    }
+
+    private void loadCustomStructures() {
+        customStructures.clear();
+        Path directory = plugin.getDataFolder().toPath().resolve("custom-structures");
+        if (!Files.isDirectory(directory)) {
+            return;
+        }
+        try (var files = Files.list(directory)) {
+            files.filter(path -> path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".yml"))
+                    .sorted(Comparator.comparing(path -> path.getFileName().toString()))
+                    .forEach(this::loadCustomStructure);
+        } catch (IOException e) {
+            plugin.getLogger().warning("Could not list custom structures: " + e.getMessage());
+        }
+    }
+
+    private void loadCustomStructure(Path path) {
+        String fileName = path.getFileName().toString();
+        String name = fileName.substring(0, fileName.length() - 4).toLowerCase(Locale.ROOT);
+        if (!name.matches("[a-z0-9_-]{1,32}") || BUILT_IN_STRUCTURES.contains(name)) {
+            plugin.getLogger().warning("Ignoring custom structure file with invalid or reserved name: " + fileName);
+            return;
+        }
+        try {
+            YamlConfiguration template = YamlConfiguration.loadConfiguration(path.toFile());
+            List<TemplateBlock> blocks = new ArrayList<>();
+            int radius = 0;
+            int height = 0;
+            for (Map<?, ?> raw : template.getMapList("blocks")) {
+                Object rawData = raw.get("data");
+                if (rawData == null) {
+                    throw new IllegalArgumentException("Block entry is missing block data.");
+                }
+                int x = asInt(raw.get("x"), Integer.MIN_VALUE);
+                int y = asInt(raw.get("y"), Integer.MIN_VALUE);
+                int z = asInt(raw.get("z"), Integer.MIN_VALUE);
+                if (x == Integer.MIN_VALUE || y < 0 || y >= 64 || z == Integer.MIN_VALUE
+                        || Math.abs(x) > 32 || Math.abs(z) > 32 || blocks.size() >= TEMPLATE_MAX_VOLUME) {
+                    throw new IllegalArgumentException("Block coordinates are outside template limits.");
+                }
+                BlockData data = Bukkit.createBlockData(String.valueOf(rawData));
+                if (!data.getMaterial().isAir()) {
+                    blocks.add(new TemplateBlock(x, y, z, data));
+                    radius = Math.max(radius, Math.max(Math.abs(x), Math.abs(z)));
+                    height = Math.max(height, y + 1);
+                }
+            }
+            if (blocks.isEmpty()) {
+                throw new IllegalArgumentException("Template has no non-air blocks.");
+            }
+            customStructures.put(name, new CustomStructure(List.copyOf(blocks), radius, height));
+        } catch (IllegalArgumentException e) {
+            plugin.getLogger().warning("Could not load custom structure '" + name + "': " + e.getMessage());
         }
     }
 
@@ -175,21 +327,36 @@ public final class ArenaBuilder {
         for (int attempt = 0; attempt < count * 16 && placed < count; attempt++) {
             double angle = random.nextDouble() * Math.PI * 2.0;
             double distance = minDistance + random.nextDouble() * Math.max(1.0, maxDistance - minDistance);
-            int x = (int) Math.round(Math.cos(angle) * distance);
-            int z = (int) Math.round(Math.sin(angle) * distance);
+            Location center = world.getWorldBorder().getCenter();
+            int x = (int) Math.round(center.getX() + Math.cos(angle) * distance);
+            int z = (int) Math.round(center.getZ() + Math.sin(angle) * distance);
             if (tooClose(x, z, used, structureSeparation)) {
                 continue;
             }
-            world.loadChunk(x >> 4, z >> 4);
-            int ground = world.getHighestBlockAt(x, z).getY();
             String type = pickStructureType(random);
-            switch (type) {
-                case "watchtower" -> buildWatchtower(world, x, ground, z);
-                case "campsite" -> buildCampsite(world, x, ground, z);
-                case "supply_depot" -> buildSupplyDepot(world, x, ground, z);
-                case "village" -> buildVillage(world, x, ground, z);
-                case "hidden_cache" -> buildHiddenCache(world, x, ground, z);
-                default -> buildRuin(world, x, ground, z);
+            int radius = structureRadius(type);
+            if (!insideWorldBorder(world, x, z, radius)) {
+                continue;
+            }
+            int ground = findSuitableGround(world, x, z, radius);
+            if (ground == Integer.MIN_VALUE || ground + structureHeight(type) >= world.getMaxHeight()) {
+                continue;
+            }
+            if (!isPlacementAreaClear(world, x, ground + 1, z, type, radius, structureHeight(type))) {
+                continue;
+            }
+            CustomStructure custom = customStructures.get(type);
+            if (custom != null) {
+                placeCustomStructure(world, x, ground + 1, z, custom);
+            } else {
+                switch (type) {
+                    case "watchtower" -> buildWatchtower(world, x, ground, z);
+                    case "campsite" -> buildCampsite(world, x, ground, z);
+                    case "supply_depot" -> buildSupplyDepot(world, x, ground, z);
+                    case "village" -> buildVillage(world, x, ground, z);
+                    case "hidden_cache" -> buildHiddenCache(world, x, ground, z);
+                    default -> buildRuin(world, x, ground, z);
+                }
             }
             typeCounts.merge(type, 1, Integer::sum);
             used.add(new Location(world, x, ground, z));
@@ -198,6 +365,125 @@ public final class ArenaBuilder {
         placeResourceClusters(world, minDistance, maxDistance, used, random);
         plugin.getLogger().info("Placed " + placed + " randomized arena structures " + typeCounts);
         restockChests();
+    }
+
+    private int structureRadius(String type) {
+        CustomStructure custom = customStructures.get(type);
+        if (custom != null) {
+            return custom.radius();
+        }
+        return switch (type) {
+            case "village" -> 8;
+            case "watchtower", "campsite", "supply_depot", "hidden_cache" -> 3;
+            default -> 4;
+        };
+    }
+
+    private int structureHeight(String type) {
+        CustomStructure custom = customStructures.get(type);
+        if (custom != null) {
+            return custom.height();
+        }
+        return switch (type) {
+            case "ruin" -> 4;
+            case "watchtower" -> 6;
+            case "campsite", "supply_depot" -> 2;
+            case "village" -> 3;
+            case "hidden_cache" -> 3;
+            default -> 16;
+        };
+    }
+
+    private boolean insideWorldBorder(World world, int x, int z, int radius) {
+        WorldBorder border = world.getWorldBorder();
+        Location center = border.getCenter();
+        double halfSize = border.getSize() / 2.0 - BORDER_MARGIN;
+        return halfSize >= radius
+                && x - radius >= center.getX() - halfSize
+                && x + radius <= center.getX() + halfSize
+                && z - radius >= center.getZ() - halfSize
+                && z + radius <= center.getZ() + halfSize;
+    }
+
+    private int findSuitableGround(World world, int x, int z, int radius) {
+        int[][] samples = {
+                {0, 0}, {-radius, -radius}, {-radius, radius},
+                {radius, -radius}, {radius, radius},
+                {-radius, 0}, {radius, 0}, {0, -radius}, {0, radius}
+        };
+        int ground = Integer.MIN_VALUE;
+        int lowest = Integer.MAX_VALUE;
+        for (int[] sample : samples) {
+            int sampleX = x + sample[0];
+            int sampleZ = z + sample[1];
+            int chunkX = sampleX >> 4;
+            int chunkZ = sampleZ >> 4;
+            if (!world.isChunkLoaded(chunkX, chunkZ)) {
+                world.loadChunk(chunkX, chunkZ);
+            }
+            Block surface = world.getHighestBlockAt(sampleX, sampleZ, HeightMap.MOTION_BLOCKING_NO_LEAVES);
+            Material material = surface.getType();
+            if (!material.isSolid() || material == Material.BEDROCK
+                    || material == Material.MAGMA_BLOCK || material == Material.CACTUS
+                    || material == Material.FIRE || material == Material.LAVA) {
+                return Integer.MIN_VALUE;
+            }
+            ground = Math.max(ground, surface.getY());
+            lowest = Math.min(lowest, surface.getY());
+        }
+        return ground - lowest > 1 ? Integer.MIN_VALUE : ground;
+    }
+
+    private boolean isPlacementAreaClear(World world, int x, int minY, int z,
+                                         String type, int radius, int height) {
+        return isPlacementAreaClear(world, x, minY, z, radius, height, customStructures.get(type));
+    }
+
+    private boolean isPlacementAreaClear(World world, int x, int minY, int z,
+                                         int radius, int height, CustomStructure custom) {
+        int minX = x - radius;
+        int maxX = x + radius;
+        int minZ = z - radius;
+        int maxZ = z + radius;
+        for (int chunkX = minX >> 4; chunkX <= maxX >> 4; chunkX++) {
+            for (int chunkZ = minZ >> 4; chunkZ <= maxZ >> 4; chunkZ++) {
+                if (!world.isChunkLoaded(chunkX, chunkZ)) {
+                    world.loadChunk(chunkX, chunkZ);
+                }
+            }
+        }
+
+        if (custom != null) {
+            for (TemplateBlock block : custom.blocks()) {
+                if (!world.getBlockAt(x + block.x(), minY + block.y(), z + block.z()).getType().isAir()) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        for (int blockX = minX; blockX <= maxX; blockX++) {
+            for (int blockZ = minZ; blockZ <= maxZ; blockZ++) {
+                for (int y = minY; y < minY + height; y++) {
+                    if (!world.getBlockAt(blockX, y, blockZ).getType().isAir()) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    private void placeCustomStructure(World world, int x, int y, int z, CustomStructure structure) {
+        for (TemplateBlock block : structure.blocks()) {
+            int blockX = x + block.x();
+            int blockY = y + block.y();
+            int blockZ = z + block.z();
+            set(world, blockX, blockY, blockZ, block.data());
+            if (block.data().getMaterial() == Material.CHEST
+                    || block.data().getMaterial() == Material.TRAPPED_CHEST) {
+                chests.add(new ChestEntry(new Location(world, blockX, blockY, blockZ), null));
+            }
+        }
     }
 
     private void placeResourceClusters(World world, int minDistance, int maxDistance,
@@ -214,13 +500,22 @@ public final class ArenaBuilder {
         for (int attempt = 0; attempt < count * 20 && placed < count; attempt++) {
             double angle = random.nextDouble() * Math.PI * 2.0;
             double distance = minDistance + random.nextDouble() * Math.max(1.0, maxDistance - minDistance);
-            int x = (int) Math.round(Math.cos(angle) * distance);
-            int z = (int) Math.round(Math.sin(angle) * distance);
+            Location center = world.getWorldBorder().getCenter();
+            int x = (int) Math.round(center.getX() + Math.cos(angle) * distance);
+            int z = (int) Math.round(center.getZ() + Math.sin(angle) * distance);
             if (tooClose(x, z, used, separation)) {
                 continue;
             }
-            world.loadChunk(x >> 4, z >> 4);
-            int ground = world.getHighestBlockAt(x, z).getY();
+            int radius = kind.equals("tree") ? 6 : 3;
+            if (!insideWorldBorder(world, x, z, radius)) {
+                continue;
+            }
+            int ground = findSuitableGround(world, x, z, radius);
+            int height = kind.equals("tree") ? 8 : 2;
+            if (ground == Integer.MIN_VALUE || ground + height >= world.getMaxHeight()
+                    || !isPlacementAreaClear(world, x, ground + 1, z, radius, height, null)) {
+                continue;
+            }
             switch (kind) {
                 case "tree" -> buildTreeCluster(world, x, ground, z, random);
                 case "ore" -> buildOreCluster(world, x, ground, z, random);
@@ -493,6 +788,16 @@ public final class ArenaBuilder {
             managedKeys.add(key);
         }
         block.setType(material, false);
+    }
+
+    private void set(World world, int x, int y, int z, BlockData data) {
+        Block block = world.getBlockAt(x, y, z);
+        String key = key(block.getLocation());
+        if (!managedKeys.contains(key)) {
+            changedBlocks.add(new SavedBlock(block.getLocation().clone(), block.getBlockData()));
+            managedKeys.add(key);
+        }
+        block.setBlockData(data.clone(), false);
     }
 
     private static String key(Location location) {
